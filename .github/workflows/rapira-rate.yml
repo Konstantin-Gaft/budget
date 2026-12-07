@@ -1,0 +1,30 @@
+name: rapira-rate
+# Курс USDT/RUB с Рапиры → rate.json в ветке rates (одним коммитом, история main не засоряется).
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rapira-rate
+  cancel-in-progress: true
+jobs:
+  rate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Курс с Рапиры
+        run: |
+          mkdir -p out
+          python3 scripts/rapira_rate.py out/rate.json
+      - name: Публикация в ветку rates
+        run: |
+          cd out
+          git init -q -b rates
+          git config user.name "rapira-rate"
+          git config user.email "actions@users.noreply.github.com"
+          git add rate.json
+          git commit -q -m "курс Рапиры USDT/RUB"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" rates

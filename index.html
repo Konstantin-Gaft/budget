@@ -384,7 +384,10 @@ function parseNum(v){if(v==null)return null;const s=String(v).replace(/[\s ₽$]
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* dual currency */
-function curRate(){return cbrNow||state.settings.planRate||78;}
+// Текущий курс $→₽: Рапира (USDT/RUB, цена покупки — по ней USDT продаётся за рубли);
+// Рапира недоступна — ЦБ; нет сети — плановый курс из настроек.
+function curRate(){return rateNow||state.settings.planRate||78;}
+function rateChipHtml(){return `<span class="dot"></span>${rateNow?rateSrc+' <b>'+rateNow.toFixed(2)+' ₽</b>':rateSrc==='офлайн'?'курс офлайн':'курс…'}`;}
 function usd(rub){if(rub==null||isNaN(rub))return'—';return'$'+fmt(rub/curRate());}
 function showUsd(){return !!state.settings.showUsd;}
 function sub$(rub){return showUsd()?`<span class="usd">≈ ${usd(rub)}</span>`:'';}
@@ -516,7 +519,7 @@ function incBy(ym){
   return{by,sal,extra,total:sal+extra,has:src.length>0||m.incomeFact!=null,n:src.length};
 }
 function incFact(ym){const b=incBy(ym);return b.has?b.total:null;}
-// Пул хранится в долларах: рубли — всегда по текущему курсу ЦБ (нет сети — плановый из настроек)
+// Пул хранится в долларах: рубли — всегда по текущему курсу Рапиры (нет сети — плановый из настроек)
 function bonusRub(b){return b.rub!=null?b.rub:(b.usd!=null?b.usd*curRate():0);}
 
 function totals(ym){
@@ -699,14 +702,52 @@ function decBackup(){
   inp.click();
 }
 
-/* ===================== ЦБ ===================== */
+/* ===================== курс: Рапира (USDT/RUB), запасной — ЦБ ===================== */
+// Рапира отдаёт курс только своему домену (CORS), поэтому его раз в 5 минут забирает
+// GitHub Actions (scripts/rapira_rate.py) и кладёт rate.json в ветку rates. Читаем оттуда.
+const RAPIRA_URL='https://raw.githubusercontent.com/Konstantin-Gaft/budget/rates/rate.json';
+const RATE_REFRESH_MS=5*60*1000;
 const rateCache={};
+let rapiraData=null,rapiraAt=0;
+async function loadRapira(){
+  if(rapiraData&&Date.now()-rapiraAt<60*1000)return rapiraData;
+  const r=await fetch(RAPIRA_URL+'?t='+Math.floor(Date.now()/60000),{cache:'no-store'});
+  if(!r.ok)throw new Error('нет Рапиры');
+  const j=await r.json();if(!(j&&j.bid>0))throw new Error('нет Рапиры');
+  rapiraData=j;rapiraAt=Date.now();return j;
+}
 async function fetchCbr(dateStr){
-  const key=dateStr||'now';if(rateCache[key])return rateCache[key];
   let rate;
   if(!dateStr||dateStr>=todayStr()){const j=await(await fetch('https://www.cbr-xml-daily.ru/daily_json.js')).json();rate=j.Valute.USD.Value;}
   else{let d=new Date(dateStr+'T12:00:00');for(let i=0;i<10;i++){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),dd=String(d.getDate()).padStart(2,'0');try{const r=await fetch(`https://www.cbr-xml-daily.ru/archive/${y}/${m}/${dd}/daily_json.js`);if(r.ok){const j=await r.json();rate=j.Valute.USD.Value;break;}}catch(e){}d.setDate(d.getDate()-1);}if(!rate)throw new Error('нет ЦБ');}
-  rate=Math.round(rate*100)/100;rateCache[key]=rate;return rate;
+  return Math.round(rate*100)/100;
+}
+// Курс на дату (или текущий): {rate, src}. Прошлые даты — дневное закрытие Рапиры,
+// нет точной даты — ближайшая предыдущая в пределах 10 дней.
+async function fetchRateInfo(dateStr){
+  const past=dateStr&&dateStr<todayStr();
+  const key=past?dateStr:'now';
+  if(past&&rateCache[key])return rateCache[key];
+  let info=null;
+  try{
+    const j=await loadRapira();
+    if(!past){
+      // файл старше 3 часов — планировщик GitHub встал; такой курс за текущий не выдаём
+      if(Date.now()/1000-(j.ts||0)<3*3600)info={rate:j.bid,src:'Рапира'};
+    }else if(j.history){
+      const d=new Date(dateStr+'T12:00:00');
+      for(let i=0;i<10&&!info;i++){const k=d.toISOString().slice(0,10);if(j.history[k])info={rate:j.history[k],src:'Рапира'};d.setDate(d.getDate()-1);}
+    }
+  }catch(e){}
+  if(!info)info={rate:await fetchCbr(dateStr),src:'ЦБ'};
+  info.rate=Math.round(info.rate*100)/100;
+  if(past)rateCache[key]=info;
+  return info;
+}
+async function fetchRate(dateStr){return (await fetchRateInfo(dateStr)).rate;}
+async function refreshRate(){
+  try{const i=await fetchRateInfo();const changed=i.rate!==rateNow||i.src!==rateSrc;rateNow=i.rate;rateSrc=i.src;if(changed)render();else updateChips();}
+  catch(e){if(!rateNow){rateSrc='офлайн';updateChips();}}
 }
 
 /* ===================== bonus sheet sync ===================== */
@@ -880,7 +921,7 @@ devSyncCfg=loadDevCfg();
 
 /* ===================== render ===================== */
 const sheet=document.getElementById('sheet');
-let cbrNow=null;
+let rateNow=null,rateSrc='';
 
 function render(){
   const H=horizon();
@@ -913,7 +954,7 @@ function metaBar(){
     <span class="mchip" id="cloudChip" style="display:none"><span class="dot"></span></span>
     <span class="mchip" id="devChip" style="display:none"><span class="dot"></span></span>
     <span class="mchip" id="syncChip" style="display:none"><span class="dot"></span></span>
-    <span class="mchip" id="cbrChip"><span class="dot"></span>ЦБ ${cbrNow?'<b>'+cbrNow.toFixed(2)+' ₽</b>':'…'}</span>
+    <span class="mchip" id="cbrChip" title="курс USDT→₽ на Рапире, обновляется раз в 5 минут">${rateChipHtml()}</span>
     <span class="mchip ${fileHandle?'ok':'warn'}" id="saveChip"><span class="dot"></span>${fileHandle?'data.json':'браузер'}</span>
   </div>`;
 }
@@ -1136,7 +1177,7 @@ function plural(n,a,b,c){const m=Math.abs(n)%100,d=m%10;if(m>10&&m<20)return c;i
 
 function secGoals(rows,annDelta){
   const total=poolTotal(),free=poolFree();const s=state.settings;
-  const rate=s.planRate||78;
+  const rate=curRate();
   const avgRub=(s.bonusAvg||0)*rate;
   const stats=bonusStats();
   const active=sortedGoals();
@@ -1271,7 +1312,7 @@ function settingsPanel(){
       <div class="set-block">
         <h3>Параметры</h3>
         <div class="set-row"><span class="l">Плановый доход, ₽/мес</span><input class="inp ni w90" id="sIncPlan" value="${s.incomePlan}"></div>
-        <div class="set-row"><span class="l">Курс $ для бонусов</span><input class="inp ni w70" id="sRate" value="${s.planRate}"><button class="cbrbtn" id="sRateCbr">ЦБ</button></div>
+        <div class="set-row"><span class="l">Курс $ без сети</span><input class="inp ni w70" id="sRate" value="${s.planRate}"><button class="cbrbtn" id="sRateCbr" title="подставить текущий курс Рапиры">Рапира</button></div>
         <div class="set-row"><span class="l">Консервативный бонус, $/мес</span><input class="inp ni w70" id="sCons" value="${s.bonusCons}"></div>
         <div class="set-row"><span class="l">Средний бонус, $/мес</span><input class="inp ni w70" id="sAvg" value="${s.bonusAvg}"></div>
         <div class="set-row" style="border:none;padding-top:2px"><span class="l" style="color:var(--ink-3);font-size:11px">консерв ≈ медиана, средний ≈ среднее по истории</span><button class="btn sm" id="sApplyStats">↻ из истории</button></div>
@@ -1297,7 +1338,7 @@ function settingsPanel(){
       <div class="set-block">
         <h3>Отображение</h3>
         <div class="set-row"><span class="l">Показывать эквивалент в $</span><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="sShowUsd" ${showUsd()?'checked':''}> <span class="l">${showUsd()?'включено':'выключено'}</span></label></div>
-        <p class="hint">Пересчёт по курсу ЦБ (сейчас ${cbrNow?cbrNow.toFixed(2)+' ₽':'загружается…'}), иначе по плановому курсу ${s.planRate} ₽. Дублирует ₽-суммы мелким $-эквивалентом в шапке и целях. Тумблер также в верхней панели.</p>
+        <p class="hint">Пересчёт по курсу Рапиры, USDT→₽ (сейчас ${rateNow?rateNow.toFixed(2)+' ₽'+(rateSrc==='ЦБ'?', Рапира недоступна, взят ЦБ':''):'загружается…'}), без сети по курсу ${s.planRate} ₽ из параметров. Дублирует ₽-суммы мелким $-эквивалентом в шапке и целях. Тумблер также в верхней панели.</p>
       </div>
       <div class="set-block">
         <h3>Синхронизация мак ↔ айфон</h3>
@@ -1429,7 +1470,7 @@ function bind(rows){
     const wi=el.querySelector('.whatif');
     wi?.querySelector('.wibonus')?.addEventListener('input',e=>{
       const amount=Number(wi.dataset.amount),have=Number(wi.dataset.have);
-      const b=parseNum(e.target.value)||0;const rate=state.settings.planRate||78;
+      const b=parseNum(e.target.value)||0;const rate=curRate();
       wi.querySelector('.res').textContent=whatIfMonth(have,amount,b*rate);
     });
   });
@@ -1442,7 +1483,7 @@ function bind(rows){
     el.addEventListener('change',e=>{const b=state.bonuses.find(x=>x.id===el.dataset.bid);if(!b)return;const f=e.target.dataset.f;if(f==='note')b.note=e.target.value;else if(f==='dateM'){if(/^\d{4}-\d{2}$/.test(e.target.value))b.date=e.target.value+'-15';}else b[f]=parseNum(e.target.value);save();render();});
     el.addEventListener('click',async e=>{const btn=e.target.closest('button');if(!btn)return;const b=state.bonuses.find(x=>x.id===el.dataset.bid);if(!b)return;
       if(btn.dataset.act==='bdel'){if(confirm('Удалить бонус?')){state.bonuses=state.bonuses.filter(x=>x.id!==b.id);save();render();}}
-      if(btn.dataset.act==='bcbr'){btn.textContent='…';try{b.rate=await fetchCbr(b.date);save();render();}catch(err){btn.textContent='ЦБ';alert('Нет курса ЦБ');}}
+      if(btn.dataset.act==='bcbr'){btn.textContent='…';try{b.rate=await fetchRate(b.date);save();render();}catch(err){btn.textContent='Рапира';alert('Нет курса');}}
     });
   });
   sheet.querySelector('#addBonus')?.addEventListener('click',()=>{state.bonuses.push({id:uid(),date:detailYM+'-15',usd:null,rate:null,rub:null,note:''});save();render();});
@@ -1476,7 +1517,7 @@ function bindSettings(){
   on('#fDec','click',decBackup);
   on('#sIncPlan','change',e=>{const v=parseNum(e.target.value);if(v!=null){s.incomePlan=v;save();render();}});
   on('#sRate','change',e=>{const v=parseNum(e.target.value);if(v){s.planRate=v;save();render();}});
-  on('#sRateCbr','click',async e=>{e.target.textContent='…';try{s.planRate=await fetchCbr();save();render();}catch(err){alert('Нет ЦБ');}});
+  on('#sRateCbr','click',async e=>{e.target.textContent='…';try{s.planRate=await fetchRate();save();render();}catch(err){e.target.textContent='Рапира';alert('Нет курса');}});
   on('#sCons','change',e=>{const v=parseNum(e.target.value);if(v!=null){s.bonusCons=v;save();render();}});
   on('#sAvg','change',e=>{const v=parseNum(e.target.value);if(v!=null){s.bonusAvg=v;save();render();}});
   on('#sApplyStats','click',()=>{const st=bonusStats();if(!st){alert('Нет истории бонусов');return;}s.bonusCons=Math.round(st.median);s.bonusAvg=Math.round(st.mean);save();render();});
@@ -1520,7 +1561,7 @@ function bindSettings(){
 }
 
 function updateChips(){
-  const c=sheet.querySelector('#cbrChip');if(c)c.innerHTML=`<span class="dot"></span>ЦБ ${cbrNow?'<b>'+cbrNow.toFixed(2)+' ₽</b>':'…'}`;
+  const c=sheet.querySelector('#cbrChip');if(c)c.innerHTML=rateChipHtml();
   const sc=sheet.querySelector('#saveChip');if(sc){sc.className='mchip '+(saveMode==='file'?'ok':saveMode==='saving'?'warn':fileHandle?'ok':'warn');sc.innerHTML=`<span class="dot"></span>${saveMode==='saving'?'сохраняю…':fileHandle?'data.json':'браузер'}`;}
   updateSyncChip();
   updateDevChip();
@@ -1562,7 +1603,9 @@ startDevLoop();
   history.replaceState(null,'',location.pathname+location.search);
   if(devSyncCfg&&devSyncCfg.owner){if(!confirm('Синк уже подключён к '+devSyncCfg.owner+'/'+devSyncCfg.repo+'. Переподключить по ссылке?'))return;}
   devLink(m[1]);})();
-fetchCbr().then(r=>{cbrNow=r;updateChips();render();}).catch(()=>{cbrNow=null;const c=sheet.querySelector('#cbrChip');if(c)c.innerHTML='<span class="dot"></span>ЦБ офлайн';});
+refreshRate();
+setInterval(()=>{if(!document.hidden)refreshRate();},RATE_REFRESH_MS);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshRate();});
 </script>
 <script type="module" src="./cloud.js"></script>
 </body>
