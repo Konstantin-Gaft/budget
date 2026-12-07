@@ -369,6 +369,7 @@ migrate();
 let detailYM=todayYM();
 let regOpen=false;   // помесячные строки реестра: по умолчанию свёрнуты
 let incOpen=false;   // помесячные строки источников дохода: по умолчанию свёрнуты
+let logOpen=(()=>{try{return localStorage.getItem('budget-logopen')!=='0';}catch(e){return true;}})();   // журнал закрытых: развёрнут, выбор запоминается
 
 /* ===================== date/format ===================== */
 function todayYM(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
@@ -1162,8 +1163,8 @@ function secMonth(){
         <div class="cats-foot"><span class="lb">Всего по плану</span><span class="amt num" style="grid-column:3/-1">${fmt(t.ep)}</span></div>
       </div>
       <div class="ledger">
-        <div class="block-label">Журнал закрытых <span class="r">${M_SH[mIdx(ym)]} · ${closed.length} ${closed.length===1?'запись':'записей'}</span></div>
-        ${logRows}
+        <div class="block-label">Журнал закрытых <span class="r">${M_SH[mIdx(ym)]} · ${closed.length} ${closed.length===1?'запись':'записей'}${closed.length?` <button class="btn sm" id="logTog" style="margin-left:8px">${logOpen?'свернуть':'показать'}</button>`:''}</span></div>
+        ${logOpen?logRows:''}
         <div class="log-sum">
           <div class="row big"><span class="k">Закрыто в ${M_ROD[mIdx(ym)].toLowerCase()}</span><span class="v num">${fmt(t.efClosed)} ₽</span></div>
           <div class="row"><span class="k">Открыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="v num">${fmt(t.openSum)} ₽</span></div>
@@ -1386,6 +1387,7 @@ function bind(rows){
   // реестр: раскрыть/свернуть помесячные строки
   sheet.querySelector('#regTog')?.addEventListener('click',()=>{regOpen=!regOpen;render();});
   sheet.querySelector('#incTog')?.addEventListener('click',()=>{incOpen=!incOpen;render();});
+  sheet.querySelector('#logTog')?.addEventListener('click',()=>{logOpen=!logOpen;try{localStorage.setItem('budget-logopen',logOpen?'1':'0');}catch(e){}render();});
 
   // currency toggle
   sheet.querySelector('#curTog')?.addEventListener('click',()=>{state.settings.showUsd=!state.settings.showUsd;save();render();});
