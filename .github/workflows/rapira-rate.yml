@@ -13,6 +13,8 @@ on:
     inputs:
       chain:
         description: "1 = продолжение цепочки (не проверять, идёт ли другая)"
+        type: choice
+        options: ["0", "1"]
         default: "0"
 permissions:
   contents: write
@@ -23,6 +25,7 @@ jobs:
     timeout-minutes: 70
     env:
       RAW: https://raw.githubusercontent.com/${{ github.repository }}/rates/rate.json
+      CHAIN_IN: ${{ inputs.chain }}   # через окружение, а не подстановкой в текст скрипта
       PUSH: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +41,7 @@ jobs:
           }
           # продолжение цепочки стартует через ~4 минуты после последней записи предыдущего
           # запуска — его файл ещё «свежий», поэтому себя за чужую цепочку не принимаем
-          if [ "${{ inputs.chain }}" != "1" ] && other_alive; then echo "цепочка уже идёт, выходим"; echo "CHAIN=0" >> "$GITHUB_ENV"; exit 0; fi
+          if [ "${CHAIN_IN:-0}" != "1" ] && other_alive; then echo "цепочка уже идёт, выходим"; echo "CHAIN=0" >> "$GITHUB_ENV"; exit 0; fi
           echo "CHAIN=1" >> "$GITHUB_ENV"
           publish() {
             rm -rf out && mkdir out
