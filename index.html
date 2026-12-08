@@ -1176,16 +1176,11 @@ function secMonth(){
           <input class="inp ni w90" id="newCatAmt" placeholder="сумма">
           <button class="btn sm" id="addCat">+ добавить</button>
         </div>
-        <div class="cats-foot"><span class="lb">Всего по плану</span><span class="amt num" style="grid-column:3/-1">${fmt(t.ep)}</span></div>
+        <div class="cats-foot" title="сумма плана по категориям, которые ещё не закрыты; всего по плану ${fmt(t.ep)} ₽"><span class="lb">Не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="amt num" style="grid-column:3/-1">${fmt(t.openSum)}</span></div>
       </div>
       <div class="ledger">
         <div class="block-label">Журнал закрытых <span class="r">${M_SH[mIdx(ym)]} · ${closed.length} ${closed.length===1?'запись':'записей'}${closed.length?` <button class="btn sm" id="logTog" style="margin-left:8px">${logOpen?'свернуть':'показать'}</button>`:''}</span></div>
         ${logOpen?logRows:''}
-        <div class="log-sum">
-          <div class="row big"><span class="k">Закрыто в ${M_ROD[mIdx(ym)].toLowerCase()}</span><span class="v num">${fmt(t.efClosed)} ₽</span></div>
-          <div class="row"><span class="k">Открыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="v num">${fmt(t.openSum)} ₽</span></div>
-          <div class="row"><span class="k">Дельта факт · ${M_SH[mIdx(ym)]}</span><span class="v num ${t.dFact>=0?'pos':'neg'}">${fmtS(t.dFact)} ₽</span></div>
-        </div>
       </div>
     </div>
   </section>`;
