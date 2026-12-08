@@ -1,30 +1,64 @@
 name: rapira-rate
 # Курс USDT/RUB с Рапиры → rate.json в ветке rates (одним коммитом, история main не засоряется).
+#
+# Планировщик GitHub (schedule) ненадёжен: 07–08.12.2026 за 11 часов не запустил ни разу.
+# Поэтому запуск сам себя продлевает: ~55 минут обновляет курс раз в 5 минут и в конце
+# запускает следующий (workflow_dispatch от GITHUB_TOKEN новые запуски создаёт).
+# schedule оставлен, чтобы поднять цепочку, если она оборвалась; при живой цепочке
+# он сразу выходит. Приложение тоже будит цепочку, когда видит устаревший файл.
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      chain:
+        description: "1 = продолжение цепочки (не проверять, идёт ли другая)"
+        default: "0"
 permissions:
   contents: write
-concurrency:
-  group: rapira-rate
-  cancel-in-progress: true
+  actions: write
 jobs:
   rate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 70
+    env:
+      RAW: https://raw.githubusercontent.com/${{ github.repository }}/rates/rate.json
+      PUSH: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
     steps:
       - uses: actions/checkout@v4
-      - name: Курс с Рапиры
+      - name: Курс с Рапиры, раз в 5 минут
         run: |
-          mkdir -p out
-          python3 scripts/rapira_rate.py out/rate.json
-      - name: Публикация в ветку rates
+          set -u
+          other_alive() {   # свежий файл, записанный другим запуском = цепочка уже идёт
+            curl -fsS -m 15 "$RAW?t=$(date +%s)" 2>/dev/null | python3 -c "
+          import json, sys, time
+          d = json.load(sys.stdin)
+          fresh = time.time() - d.get('ts', 0) < 420
+          sys.exit(0 if fresh and str(d.get('run')) != '$GITHUB_RUN_ID' else 1)" 2>/dev/null
+          }
+          # продолжение цепочки стартует через ~4 минуты после последней записи предыдущего
+          # запуска — его файл ещё «свежий», поэтому себя за чужую цепочку не принимаем
+          if [ "${{ inputs.chain }}" != "1" ] && other_alive; then echo "цепочка уже идёт, выходим"; echo "CHAIN=0" >> "$GITHUB_ENV"; exit 0; fi
+          echo "CHAIN=1" >> "$GITHUB_ENV"
+          publish() {
+            rm -rf out && mkdir out
+            python3 scripts/rapira_rate.py out/rate.json || return 1
+            ( cd out && git init -q -b rates && git config user.name "rapira-rate" \
+              && git config user.email "actions@users.noreply.github.com" \
+              && git add rate.json && git commit -q -m "курс Рапиры USDT/RUB" \
+              && git push -q -f "$PUSH" rates )
+          }
+          for i in $(seq 1 11); do
+            publish || echo "итерация $i: не удалось, попробуем через 5 минут"
+            [ "$i" -lt 11 ] && sleep 300
+            if [ "$i" -gt 1 ] && other_alive; then echo "появилась другая цепочка, уступаем"; echo "CHAIN=0" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          sleep 240
+      - name: Запустить следующий
+        if: env.CHAIN == '1'
         run: |
-          cd out
-          git init -q -b rates
-          git config user.name "rapira-rate"
-          git config user.email "actions@users.noreply.github.com"
-          git add rate.json
-          git commit -q -m "курс Рапиры USDT/RUB"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" rates
+          curl -fsS -m 20 -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/rapira-rate.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"chain":"1"}}'

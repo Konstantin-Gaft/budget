@@ -12,6 +12,7 @@ raw.githubusercontent.com (там CORS открыт).
 Запуск:  python3 scripts/rapira_rate.py [куда положить rate.json]
 """
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -40,7 +41,7 @@ def main(out):
     except Exception as e:  # noqa: BLE001 — без истории текущий курс всё равно полезен
         print("history: не удалось:", repr(e), file=sys.stderr)
     data = {"source": "rapira", "symbol": "USDT/RUB", "bid": round(bid, 2), "ask": round(ask, 2),
-            "ts": now, "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "ts": now, "run": os.environ.get("GITHUB_RUN_ID", "local"), "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
             "history": history}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))

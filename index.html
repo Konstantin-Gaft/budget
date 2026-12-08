@@ -388,7 +388,8 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 // Текущий курс $→₽: Рапира (USDT/RUB, цена покупки — по ней USDT продаётся за рубли);
 // Рапира недоступна — ЦБ; нет сети — плановый курс из настроек.
 function curRate(){return rateNow||state.settings.planRate||78;}
-function rateChipHtml(){return `<span class="dot"></span>${rateNow?rateSrc+' <b>'+rateNow.toFixed(2)+' ₽</b>':rateSrc==='офлайн'?'курс офлайн':'курс…'}`;}
+function rateAgeLabel(){if(!rateTs||rateSrc!=='Рапира')return'';const m=Math.floor((Date.now()/1000-rateTs)/60);if(m<RATE_STALE_MIN)return'';return m<90?` · ${m} мин назад`:m<48*60?` · ${Math.round(m/60)} ч назад`:` · ${Math.round(m/1440)} дн назад`;}
+function rateChipHtml(){return `<span class="dot"></span>${rateNow?rateSrc+' <b>'+rateNow.toFixed(2)+' ₽</b>'+rateAgeLabel():rateSrc==='офлайн'?'курс офлайн':'курс…'}`;}
 function usd(rub){if(rub==null||isNaN(rub))return'—';return'$'+fmt(rub/curRate());}
 function showUsd(){return !!state.settings.showUsd;}
 function sub$(rub){return showUsd()?`<span class="usd">≈ ${usd(rub)}</span>`:'';}
@@ -708,6 +709,8 @@ function decBackup(){
 // GitHub Actions (scripts/rapira_rate.py) и кладёт rate.json в ветку rates. Читаем оттуда.
 const RAPIRA_URL='https://raw.githubusercontent.com/Konstantin-Gaft/budget/rates/rate.json';
 const RATE_REFRESH_MS=5*60*1000;
+const RATE_STALE_MIN=20;        // старше — в шапке пишем возраст курса и будим сборщик
+const RATE_MAX_AGE_SEC=3*86400; // старше — это уже не курс; берём ЦБ
 const rateCache={};
 let rapiraData=null,rapiraAt=0;
 async function loadRapira(){
@@ -733,8 +736,11 @@ async function fetchRateInfo(dateStr){
   try{
     const j=await loadRapira();
     if(!past){
-      // файл старше 3 часов — планировщик GitHub встал; такой курс за текущий не выдаём
-      if(Date.now()/1000-(j.ts||0)<3*3600)info={rate:j.bid,src:'Рапира'};
+      // Сборщик на GitHub мог встать — тогда показываем последний курс Рапиры с возрастом:
+      // он ближе к реальному обмену, чем ЦБ (08.12.2026: Рапира 87.58, ЦБ 83.25).
+      const age=Date.now()/1000-(j.ts||0);
+      if(age<RATE_MAX_AGE_SEC)info={rate:j.bid,src:'Рапира',ts:j.ts};
+      if(age>RATE_STALE_MIN*60)wakeRateJob();
     }else if(j.history){
       const d=new Date(dateStr+'T12:00:00');
       for(let i=0;i<10&&!info;i++){const k=d.toISOString().slice(0,10);if(j.history[k])info={rate:j.history[k],src:'Рапира'};d.setDate(d.getDate()-1);}
@@ -746,8 +752,18 @@ async function fetchRateInfo(dateStr){
   return info;
 }
 async function fetchRate(dateStr){return (await fetchRateInfo(dateStr)).rate;}
+// Файл курса устарел: если на устройстве подключён синк через GitHub — его токеном запускаем
+// сборщик (не чаще раза в 10 минут) и через минуту перечитываем курс. Нет токена — молча ждём.
+let rateWakeAt=0;
+function wakeRateJob(){
+  const t=devSyncCfg&&devSyncCfg.token;if(!t||Date.now()-rateWakeAt<10*60*1000)return;
+  rateWakeAt=Date.now();
+  fetch('https://api.github.com/repos/Konstantin-Gaft/budget/actions/workflows/rapira-rate.yml/dispatches',
+    {method:'POST',headers:{'Authorization':'token '+t,'Accept':'application/vnd.github+json'},body:JSON.stringify({ref:'main'})})
+    .then(r=>{if(r.ok)setTimeout(()=>{rapiraAt=0;refreshRate();},60*1000);}).catch(()=>{});
+}
 async function refreshRate(){
-  try{const i=await fetchRateInfo();const changed=i.rate!==rateNow||i.src!==rateSrc;rateNow=i.rate;rateSrc=i.src;if(changed)render();else updateChips();}
+  try{const i=await fetchRateInfo();const changed=i.rate!==rateNow||i.src!==rateSrc;rateNow=i.rate;rateSrc=i.src;rateTs=i.ts||0;if(changed)render();else updateChips();}
   catch(e){if(!rateNow){rateSrc='офлайн';updateChips();}}
 }
 
@@ -922,7 +938,7 @@ devSyncCfg=loadDevCfg();
 
 /* ===================== render ===================== */
 const sheet=document.getElementById('sheet');
-let rateNow=null,rateSrc='';
+let rateNow=null,rateSrc='',rateTs=0;
 
 function render(){
   const H=horizon();
