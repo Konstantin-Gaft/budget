@@ -133,11 +133,8 @@
   .bal-main .v{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:24px;font-weight:600;color:var(--pos);white-space:nowrap}
   .bal-main .v.neg{color:var(--neg,#a2402c)}
   .bal-sub{font-size:11.5px;color:var(--ink-2);margin:3px 0 9px}
-  .bal .balacct{grid-template-columns:1fr auto 90px minmax(96px,auto) auto;border-bottom:none;border-top:1px solid var(--rule-2)}
-  .bal .balacct button{appearance:none;background:none;border:none;color:var(--ink-3);cursor:pointer;font-size:12px;padding:2px 4px;line-height:1}
-  .bal .balacct button:hover{color:var(--neg)}
-  .bal .balacct .eq{font-size:11.5px;color:var(--ink-2);text-align:right;white-space:nowrap}
-  .bal-add{display:flex;gap:8px;padding:7px 0 9px;border-top:1px solid var(--rule-2)}
+  .bal-free{font-size:13.5px;padding-top:8px}
+  .bal-free .num{font-size:16px}
   .bal-row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:5px 0;border-top:1px solid var(--rule-2)}
   .bal-row .num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
   .verdict{margin-top:14px;padding:11px 13px;border-left:3px solid var(--rule-2);background:rgba(28,26,22,.028);font-size:12.5px;line-height:1.6;color:var(--ink)}
@@ -575,18 +572,15 @@ function totals(ym){
   // живой баланс: доход месяца минус всё, что уже оплачено; openLeft — что ещё предстоит
   // (у открытой категории с частичным фактом — остаток до плана)
   // env — «в конверте»: категория закрыта, деньги отложены, но ещё лежат на счёте.
-  // В расход месяца такая запись идёт, а с баланса спишется, когда её переведут в «погашено».
+  // В расход месяца такая запись идёт; в блоке остатка её сумма показывается плюсом.
   const envList=closed.filter(e=>e.env);
   const envSum=envList.reduce((s,e)=>s+((e.fact!=null?e.fact:e.plan)||0),0);
-  const incBase=if_!=null?if_:ip;
-  const balNow=incBase-(efReal-envSum);
   const openLeft=ex.filter(e=>!e.closed).reduce((s,e)=>s+Math.max(0,(e.plan||0)-(e.fact||0)),0);
-  const balEnd=balNow-envSum-openLeft;
   const dPlan=ip-ep;
   const hasFact=if_!=null||anyClosed;
   const dFact=hasFact?((if_!=null?if_:ip)-efClosed):null;
   return{ip,if_,ep,efClosed,efReal,openSum,anyClosed,closedCount:closed.length,catCount:ex.length,dPlan,dFact,hasFact,locked:!!m.locked,
-    sal:ib.sal,extra:ib.extra,incBy:ib.by,incHas:ib.has,incN:ib.n,topup,balNow,openLeft,balEnd,envSum,envCount:envList.length};
+    sal:ib.sal,extra:ib.extra,incBy:ib.by,incHas:ib.has,incN:ib.n,topup,openLeft,envSum,envCount:envList.length};
 }
 function annualPlanDelta(){return horizon().reduce((s,ym)=>s+totals(ym).dPlan,0);}
 function annualFactDelta(){let sum=0,mo=0;horizon().forEach(ym=>{const t=totals(ym);if(t.dFact!=null){sum+=t.dFact;mo++;}});return{sum,mo};}
@@ -1141,18 +1135,10 @@ function secMonth(){
     <button class="del" data-act="idel" title="удалить источник">✕</button>
   </div>`).join('');
 
-  // баланс: реальные остатки вписываются руками (счета — те же, что в «Счета и сверка»);
-  // от доходов месяца он не считается: зп приходит на Bybit, тратится из разных мест — не сходилось
-  const accRubNow=accountsRub();
-  const balFree=accRubNow-t.envSum-t.openLeft;
-  const balAccRows=state.accounts.map(a=>`
-    <div class="acct balacct" data-aid="${a.id}">
-      <input class="inp" data-f="name" value="${esc(a.name)}" placeholder="Счёт / кошелёк">
-      <select class="inp" data-f="cur"><option value="RUB" ${a.cur!=='USD'?'selected':''}>₽</option><option value="USD" ${a.cur==='USD'?'selected':''}>$</option></select>
-      <input class="inp ni w90" data-f="balance" value="${a.balance??''}" placeholder="остаток" inputmode="decimal">
-      <span class="eq num">${a.cur==='USD'?'≈ '+fmt((a.balance||0)*curRate())+' ₽':''}</span>
-      <button class="entry re" data-act="adel" title="удалить счёт">✕</button>
-    </div>`).join('');
+  // баланс: остаток Костя ведёт сам в строках дохода (итог сверху); к нему плюсом идут конверты
+  // (отложено, но не потрачено), минусом — незакрытые категории. Остальное — свободный остаток.
+  const balBase=t.incHas?t.sal+t.extra:t.ip;
+  const balFree=balBase+t.envSum-t.openLeft;
 
   // вердикт: покрыла ли зарплата расходы месяца и чем закрыт разрыв
   let verdict;
@@ -1219,13 +1205,11 @@ function secMonth(){
       </div>
       <div class="inc-foot"><span>Итого доход</span><span class="num">${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ · ${t.incHas?'факт':'план'}</span></div>
       <div class="bal">
-        <div class="bal-main"><span class="k">На балансе сейчас</span><span class="v num">${state.accounts.length?fmt(accRubNow)+' ₽':'—'}</span></div>
-        <div class="bal-sub">Остатки вписываешь сам: банк в ₽, Bybit в $ (пересчёт по курсу Рапиры ${curRate().toFixed(2)} ₽). Деньги в конвертах лежат тут же, на счетах.</div>
-        ${balAccRows}
-        <div class="bal-add">${state.accounts.length?'':'<button class="btn sm" data-accnew="Банк|RUB">+ банк, ₽</button><button class="btn sm" data-accnew="Bybit|USD">+ Bybit, $</button>'}<button class="btn sm" data-accnew="Новый счёт|RUB">+ счёт</button></div>
-        <div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено под платежи</span><span class="num">${t.envSum?'−':''}${fmt(t.envSum)} ₽</span></div>
+        <div class="bal-main"><span class="k">Остаток сейчас</span><span class="v num">${fmt(balBase)} ₽</span></div>
+        <div class="bal-sub">Это «Итого доход» выше: остаток ведёшь сам, правя суммы в строках дохода.</div>
+        <div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено, ещё не потрачено</span><span class="num pos">${t.envSum?'+':''}${fmt(t.envSum)} ₽</span></div>
         <div class="bal-row"><span>Ещё не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="num">${t.openLeft?'−':''}${fmt(t.openLeft)} ₽</span></div>
-        <div class="bal-row"><span>Свободно после конвертов и всех платежей</span><span class="num ${balFree<0?'neg':'pos'}"><b>${state.accounts.length?fmtS(balFree)+' ₽':'—'}</b></span></div>
+        <div class="bal-row bal-free"><span>Свободный остаток после всех платежей</span><span class="num ${balFree<0?'neg':'pos'}"><b>${fmtS(balFree)} ₽</b></span></div>
       </div>
       <div class="incsplit">
         <div class="s"><span class="k">Зарплата</span><span class="v num">${fmt(t.sal)} ₽</span></div>
@@ -1613,7 +1597,6 @@ function bindSettings(){
   on('#devPullNow','click',()=>devPull(true));
   on('#devOff','click',()=>{if(confirm('Отключить синхронизацию на этом устройстве? Зашифрованные данные в репозитории останутся, но перестанут синкаться сюда.'))devDisable();});
   // accounts
-  sheet.querySelectorAll('[data-accnew]').forEach(b=>b.addEventListener('click',()=>{const [name,cur]=b.dataset.accnew.split('|');state.accounts.push({id:uid(),name,cur,balance:0});save();render();}));
   on('#acctAdd','click',()=>{state.accounts.push({id:uid(),name:'Новый счёт',cur:'RUB',balance:0});save();render();});
   sheet.querySelectorAll('.acct[data-aid]').forEach(el=>{
     el.addEventListener('change',e=>{const a=state.accounts.find(x=>x.id===el.dataset.aid);if(!a)return;const f=e.target.dataset.f;if(f==='name')a.name=e.target.value;else if(f==='cur')a.cur=e.target.value;else a[f]=parseNum(e.target.value)||0;save();render();});
