@@ -162,7 +162,7 @@
   .inc-foot .num{font-size:13px;font-weight:600;color:var(--ink)}
 
   /* category rows */
-  .cat{display:grid;grid-template-columns:16px 1fr 78px 78px auto;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--rule)}
+  .cat{display:grid;grid-template-columns:16px 1fr 78px 78px auto auto;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--rule)}
   .cat .mk{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink-2);cursor:pointer;transition:.12s;background:transparent}
   .cat .mk:hover{border-color:var(--accent)}
   .cat.done .mk{background:var(--accent);border-color:var(--accent)}
@@ -190,6 +190,13 @@
   .entry .re{appearance:none;background:none;border:none;color:var(--ink-3);cursor:pointer;font-size:11px;padding:0 2px}
   .entry .re:hover{color:var(--accent)}
   .entry .paid.off{color:var(--ink-2);border-color:var(--rule-2)}
+  .entry button.paid{appearance:none;background:none;cursor:pointer;line-height:inherit}
+  .entry button.paid:hover{background:var(--accent-soft)}
+  .entry .paid.env{color:var(--pos);border-color:var(--pos)}
+  .entry .paid.env:hover{background:rgba(85,106,52,.1)}
+  .entry .a.env{text-decoration:none;color:var(--pos)}
+  .cat .envb{appearance:none;background:none;border:1px solid var(--rule-2);color:var(--ink-2);cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:8px;letter-spacing:.1em;text-transform:uppercase;padding:2px 5px;border-radius:2px;white-space:nowrap;font-weight:600}
+  .cat .envb:hover{color:var(--pos);border-color:var(--pos)}
   .entry .a.off{opacity:.45}
   .empty{color:var(--ink-3);font-size:12px;padding:14px 0;font-style:italic}
   .log-sum{margin-top:16px;padding:14px 16px;background:var(--paper-2);border:1px solid var(--rule)}
@@ -549,15 +556,19 @@ function totals(ym){
   const openSum=ex.filter(e=>!e.closed).reduce((s,e)=>s+(e.plan||0),0);
   // живой баланс: доход месяца минус всё, что уже оплачено; openLeft — что ещё предстоит
   // (у открытой категории с частичным фактом — остаток до плана)
+  // env — «в конверте»: категория закрыта, деньги отложены, но ещё лежат на счёте.
+  // В расход месяца такая запись идёт, а с баланса спишется, когда её переведут в «погашено».
+  const envList=closed.filter(e=>e.env);
+  const envSum=envList.reduce((s,e)=>s+((e.fact!=null?e.fact:e.plan)||0),0);
   const incBase=if_!=null?if_:ip;
-  const balNow=incBase-efReal;
+  const balNow=incBase-(efReal-envSum);
   const openLeft=ex.filter(e=>!e.closed).reduce((s,e)=>s+Math.max(0,(e.plan||0)-(e.fact||0)),0);
-  const balEnd=balNow-openLeft;
+  const balEnd=balNow-envSum-openLeft;
   const dPlan=ip-ep;
   const hasFact=if_!=null||anyClosed;
   const dFact=hasFact?((if_!=null?if_:ip)-efClosed):null;
   return{ip,if_,ep,efClosed,efReal,openSum,anyClosed,closedCount:closed.length,catCount:ex.length,dPlan,dFact,hasFact,locked:!!m.locked,
-    sal:ib.sal,extra:ib.extra,incBy:ib.by,incHas:ib.has,incN:ib.n,topup,balNow,openLeft,balEnd};
+    sal:ib.sal,extra:ib.extra,incBy:ib.by,incHas:ib.has,incN:ib.n,topup,balNow,openLeft,balEnd,envSum,envCount:envList.length};
 }
 function annualPlanDelta(){return horizon().reduce((s,ym)=>s+totals(ym).dPlan,0);}
 function annualFactDelta(){let sum=0,mo=0;horizon().forEach(ym=>{const t=totals(ym);if(t.dFact!=null){sum+=t.dFact;mo++;}});return{sum,mo};}
@@ -1136,6 +1147,7 @@ function secMonth(){
       <span class="nm"><input class="inp" data-f="name" value="${esc(e.name)}"${dis}></span>
       <span class="amtw"><input class="inp ni w70 amt plan" data-f="plan" value="${e.plan??''}" title="план"${dis}></span>
       <span class="amtw"><input class="inp ni w70 amt factin" data-f="fact" value="${e.fact??''}" placeholder="факт" title="сколько реально ушло"${dis}></span>
+      <button class="envb" data-act="toenv" title="закрыть в конверт: деньги отложены, но остаются на балансе, потратишь позже"${dis}>в конверт</button>
       <button class="del" data-act="edel" title="удалить">✕</button>
     </div>`;
   }).join('');
@@ -1146,8 +1158,8 @@ function secMonth(){
     const vtag=e.fact!=null&&vari!==0?`<span class="vari ${vari>0?'neg':'pos'}">${vari>0?'+':'−'}${fmt(Math.abs(vari))}</span>`:'';
     return `<div class="entry" data-eid="${e.id}">
       <span class="d num">${ddmm(e.closedDate)}</span>
-      <span class="nm">${esc(e.name)} <span class="paid">погашено</span>${e.offset?'<span class="paid off">взаимозачёт</span>':vtag}</span>
-      <span class="a num ${e.offset?'off':''}">${fmt(f)}</span>
+      <span class="nm">${esc(e.name)} <button class="paid ${e.env?'env':''}" data-act="envtog" title="${e.env?'в конверте: деньги отложены, но ещё на балансе. Нажми, когда потратил, станет «погашено» и сумма спишется':'погашено: сумма списана с баланса. Нажми, если на самом деле отложил в конверт'}">${e.env?'в конверте':'погашено'}</button>${e.offset?'<span class="paid off">взаимозачёт</span>':vtag}</span>
+      <span class="a num ${e.offset?'off':''} ${e.env?'env':''}">${fmt(f)}</span>
       <span><button class="re" data-act="offset" title="${e.offset?'снова считать расходом':'взаимозачёт: оплачено из конверта или в долг, расходом считаются возвраты'}">⇄</button><button class="re" data-act="reopen" title="вернуть в план">↺</button></span>
     </div>`;}).join(''):'<div class="empty">Ещё ничего не закрыто. Отметь категорию слева — она уйдёт сюда.</div>';
 
@@ -1174,7 +1186,8 @@ function secMonth(){
       <div class="inc-foot"><span>Итого доход</span><span class="num">${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ · ${t.incHas?'факт':'план'}</span></div>
       <div class="bal">
         <div class="bal-main"><span class="k">На балансе сейчас${t.incHas?'':' · по плану дохода'}</span><span class="v num ${t.balNow<0?'neg':''}">${fmt(t.balNow)} ₽</span></div>
-        <div class="bal-sub">доход ${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ − оплачено ${fmt(t.efReal)} ₽. Закрываешь позицию — сумма уходит отсюда сразу.</div>
+        <div class="bal-sub">доход ${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ − оплачено ${fmt(t.efReal-t.envSum)} ₽. «Погашено» списывает сумму отсюда сразу, «в конверте» оставляет деньги на балансе.</div>
+        ${t.envSum?`<div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено, ещё на счёте</span><span class="num">−${fmt(t.envSum)} ₽</span></div>`:''}
         <div class="bal-row"><span>Ещё не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="num">${t.openLeft?'−':''}${fmt(t.openLeft)} ₽</span></div>
         <div class="bal-row"><span>Останется после всех платежей</span><span class="num ${t.balEnd<0?'neg':'pos'}"><b>${fmtS(t.balEnd)} ₽</b></span></div>
       </div>
@@ -1471,7 +1484,8 @@ function bind(rows){
   sheet.querySelectorAll('.cat[data-eid]').forEach(el=>{
     el.addEventListener('change',e=>{if(isLocked())return;const r=matM(detailYM).expenses.find(x=>x.id===el.dataset.eid);if(!r)return;const f=e.target.dataset.f;if(f==='name')r.name=e.target.value;else r[f]=parseNum(e.target.value);save();render();});
     el.addEventListener('click',e=>{const btn=e.target.closest('[data-act]');if(!btn)return;const mm=matM(detailYM);if(mm.locked)return;const r=mm.expenses.find(x=>x.id===el.dataset.eid);if(!r)return;
-      if(btn.dataset.act==='toggle'){if(r.closed){r.closed=false;r.closedDate=null;}else{r.closed=true;r.closedDate=todayStr();if(r.fact==null)r.fact=r.plan;}save();render();}
+      if(btn.dataset.act==='toggle'){if(r.closed){r.closed=false;r.closedDate=null;r.env=false;}else{r.closed=true;r.env=false;r.closedDate=todayStr();if(r.fact==null)r.fact=r.plan;}save();render();}
+      if(btn.dataset.act==='toenv'){r.closed=true;r.env=true;r.closedDate=todayStr();if(r.fact==null)r.fact=r.plan;save();render();}
       if(btn.dataset.act==='edel'){if(confirm('Удалить категорию из этого месяца?')){mm.expenses=mm.expenses.filter(x=>x.id!==r.id);save();render();}}
     });
   });
@@ -1481,7 +1495,8 @@ function bind(rows){
   // journal reopen
   sheet.querySelectorAll('.ledger .entry[data-eid]').forEach(el=>{
     el.querySelector('[data-act=offset]')?.addEventListener('click',()=>{const mm=matM(detailYM);if(mm.locked)return;const r=mm.expenses.find(x=>x.id===el.dataset.eid);if(r){r.offset=!r.offset;save();render();}});
-    el.querySelector('[data-act=reopen]')?.addEventListener('click',()=>{const mm=matM(detailYM);if(mm.locked)return;const r=mm.expenses.find(x=>x.id===el.dataset.eid);if(r){r.closed=false;r.closedDate=null;save();render();}});
+    el.querySelector('[data-act=reopen]')?.addEventListener('click',()=>{const mm=matM(detailYM);if(mm.locked)return;const r=mm.expenses.find(x=>x.id===el.dataset.eid);if(r){r.closed=false;r.closedDate=null;r.env=false;save();render();}});
+    el.querySelector('[data-act=envtog]')?.addEventListener('click',()=>{const mm=matM(detailYM);if(mm.locked)return;const r=mm.expenses.find(x=>x.id===el.dataset.eid);if(r){r.env=!r.env;save();render();}});
   });
 
   // goals
