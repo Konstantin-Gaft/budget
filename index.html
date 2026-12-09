@@ -1237,6 +1237,7 @@ function secMonth(){
       <div class="ledger">
         <div class="block-label">Журнал закрытых <span class="r">${M_SH[mIdx(ym)]} · ${closed.length} ${closed.length===1?'запись':'записей'}${closed.length?` <button class="btn sm" id="logTog" style="margin-left:8px">${logOpen?'свернуть':'показать погашенные · '+closed.filter(e=>!e.env).length}</button>`:''}</span></div>
         ${logOpen?logRows:envRows}
+        <div class="cats-foot" style="margin-top:10px" title="не закрыто ${fmt(t.openSum)} ₽ + в конвертах ${fmt(t.envSum)} ₽"><span class="lb">Всего предстоит потратить · не закрыто ${fmt(t.openSum)} + в конвертах ${fmt(t.envSum)}</span><span class="amt num" style="grid-column:3/-1">${fmt(t.openSum+t.envSum)}</span></div>
       </div>
     </div>
   </section>`;
