@@ -133,6 +133,7 @@
   .bal-main .v{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:24px;font-weight:600;color:var(--pos);white-space:nowrap}
   .bal-main .v.neg{color:var(--neg,#a2402c)}
   .bal-sub{font-size:11.5px;color:var(--ink-2);margin:3px 0 9px}
+  .bal-det{display:block;font-size:11px;color:var(--ink-2);margin-top:3px;line-height:1.5}
   .bal-free{font-size:13.5px;padding-top:8px}
   .bal-free .num{font-size:16px}
   .bal-row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:5px 0;border-top:1px solid var(--rule-2)}
@@ -1135,10 +1136,11 @@ function secMonth(){
     <button class="del" data-act="idel" title="удалить источник">✕</button>
   </div>`).join('');
 
-  // баланс: остаток Костя ведёт сам в строках дохода (итог сверху); к нему плюсом идут конверты
-  // (отложено, но не потрачено), минусом — незакрытые категории. Остальное — свободный остаток.
+  // баланс: остаток Костя ведёт сам в строках дохода (итог сверху); конверты лежат отдельно и
+  // идут к нему плюсом («всего денег»). Предстоящие траты = конверты (закрыто, но ещё не
+  // потрачено) + незакрытые категории. Разница — свободный остаток.
   const balBase=t.incHas?t.sal+t.extra:t.ip;
-  const balFree=balBase+t.envSum-t.openLeft;
+  const balFree=(balBase+t.envSum)-(t.envSum+t.openLeft);   // всего денег минус всё, что предстоит потратить
 
   // вердикт: покрыла ли зарплата расходы месяца и чем закрыт разрыв
   let verdict;
@@ -1208,7 +1210,8 @@ function secMonth(){
         <div class="bal-main"><span class="k">Остаток сейчас</span><span class="v num">${fmt(balBase)} ₽</span></div>
         <div class="bal-sub">Это «Итого доход» выше: остаток ведёшь сам, правя суммы в строках дохода.</div>
         <div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено, ещё не потрачено</span><span class="num pos">${t.envSum?'+':''}${fmt(t.envSum)} ₽</span></div>
-        <div class="bal-row"><span>Ещё не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="num">${t.openLeft?'−':''}${fmt(t.openLeft)} ₽</span></div>
+        <div class="bal-row"><span><b>Всего денег</b></span><span class="num"><b>${fmt(balBase+t.envSum)} ₽</b></span></div>
+        <div class="bal-row"><span>Предстоит потратить<span class="bal-det">в конвертах, закрыто, но ещё не потрачено: ${fmt(t.envSum)} ₽<br>не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}: ${fmt(t.openLeft)} ₽</span></span><span class="num">${(t.envSum+t.openLeft)?'−':''}${fmt(t.envSum+t.openLeft)} ₽</span></div>
         <div class="bal-row bal-free"><span>Свободный остаток после всех платежей</span><span class="num ${balFree<0?'neg':'pos'}"><b>${fmtS(balFree)} ₽</b></span></div>
       </div>
       <div class="incsplit">
