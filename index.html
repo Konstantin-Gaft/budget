@@ -111,13 +111,15 @@
 
   /* income rows */
   .inc{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--rule)}
-  .incrow{display:grid;grid-template-columns:130px 1fr 96px auto;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--rule)}
+  .incrow{display:grid;grid-template-columns:130px 1fr 96px auto auto;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--rule)}
   .incrow .kd{display:flex;align-items:center;gap:7px}
   .incrow .sw{width:9px;height:9px;flex:none}
   .incrow select.inp{width:100%;font-size:12.5px}
   .incrow .amtw{text-align:right}
   .incrow .amt{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:12.5px;text-align:right}
   .incrow .usdnote{display:block;font-family:"IBM Plex Mono",monospace;font-size:9px;color:var(--ink-3);margin-top:2px;white-space:nowrap}
+  .incrow .usdb{appearance:none;background:none;border:1px solid var(--rule-2);color:var(--ink-2);cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:10px;padding:1px 6px;border-radius:2px;font-weight:600}
+  .incrow .usdb:hover{color:var(--pos);border-color:var(--pos)}
   .incrow .del{appearance:none;background:none;border:none;color:var(--ink-3);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px;opacity:0;transition:.12s}
   .incrow:hover .del{opacity:1} .incrow .del:hover{color:var(--neg)}
   /* на тач-экранах нет наведения — крестики удаления должны быть видны сразу */
@@ -528,8 +530,8 @@ function incPlan(ym){return state.settings.incomePlan||0;}
 // Рапиры (зп и бонусы приходят на Bybit). Курс фиксируется на момент ввода и виден под суммой.
 function parseIncAmount(v){
   const str=String(v==null?'':v);
-  if(/\$|usd|дол|бакс/i.test(str)){
-    const u=parseNum(str.replace(/usdt?|долл?\.?[а-я]*|бакс[а-я]*/gi,''));
+  if(/\$|usd|дол|бакс|\d\s*[дdу]\s*$/i.test(str)){
+    const u=parseNum(str.replace(/usdt?|долл?\.?[а-я]*|бакс[а-я]*|[дdу]\s*$/gi,''));
     if(u==null)return null;
     const rate=curRate();
     return{amount:Math.round(u*rate),usd:u,rate:Math.round(rate*100)/100};
@@ -1133,6 +1135,7 @@ function secMonth(){
     <span class="kd"><i class="sw ${r.kind}"></i><select class="inp" data-f="kind"${dis}>${INC_KINDS.map(k=>`<option value="${k.k}"${k.k===r.kind?' selected':''}>${k.label}</option>`).join('')}</select></span>
     <input class="inp" data-f="name" value="${esc(r.name||'')}" placeholder="подпись (необязательно)"${dis}>
     <span class="amtw"><input class="inp ni amt" data-f="amount" value="${r.amount??''}" title="сумма в ₽. Доллары вводи со знаком: 3540$ — пересчитаю в рубли по курсу Рапиры"${dis}>${r.usd?`<span class="usdnote">${fmt(r.usd)} $ × ${Number(r.rate).toFixed(2)}</span>`:''}</span>
+    <button class="usdb" data-act="iusd" title="${r.usd?'вернуть число как рубли':'это сумма в долларах: пересчитать в рубли по курсу Рапиры'}"${dis}>${r.usd?'↺ ₽':'$ → ₽'}</button>
     <button class="del" data-act="idel" title="удалить источник">✕</button>
   </div>`).join('');
 
@@ -1202,7 +1205,7 @@ function secMonth(){
       <div class="addinc">
         <select class="inp" id="newIncKind"${dis}>${INC_KINDS.map(k=>`<option value="${k.k}">${k.label}</option>`).join('')}</select>
         <input class="inp" id="newIncName" placeholder="подпись (необязательно)" style="max-width:190px"${dis}>
-        <input class="inp ni w90" id="newIncAmt" placeholder="₽ или 3540$" title="доллары вводи со знаком $ — пересчитаю в рубли по курсу Рапиры"${dis}>
+        <input class="inp ni w90" id="newIncAmt" placeholder="₽ или 3540д" title="доллары вводи со знаком $ — пересчитаю в рубли по курсу Рапиры"${dis}>
         <button class="btn sm" id="addInc"${dis}>+ источник</button>
       </div>
       <div class="inc-foot"><span>Итого доход</span><span class="num">${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ · ${t.incHas?'факт':'план'}</span></div>
@@ -1486,6 +1489,13 @@ function bind(rows){
       if(f==='kind')r.kind=e.target.value;
       else if(f==='name')r.name=e.target.value;
       else{const a=parseIncAmount(e.target.value)||{amount:0,usd:null,rate:null};r.amount=a.amount;r.usd=a.usd;r.rate=a.rate;}
+      incSync(mm);save();render();
+    });
+    el.querySelector('[data-act=iusd]')?.addEventListener('click',()=>{
+      if(isLocked())return;
+      const mm=incM(),r=mm.incomeSrc.find(x=>x.id===el.dataset.sid);if(!r)return;
+      if(r.usd){r.amount=r.usd;r.usd=null;r.rate=null;}
+      else{const u=Number(r.amount)||0;if(!u)return;const rate=curRate();r.usd=u;r.rate=Math.round(rate*100)/100;r.amount=Math.round(u*rate);}
       incSync(mm);save();render();
     });
     el.querySelector('[data-act=idel]')?.addEventListener('click',()=>{
