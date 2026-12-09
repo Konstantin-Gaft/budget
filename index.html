@@ -117,6 +117,7 @@
   .incrow select.inp{width:100%;font-size:12.5px}
   .incrow .amtw{text-align:right}
   .incrow .amt{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:12.5px;text-align:right}
+  .incrow .usdnote{display:block;font-family:"IBM Plex Mono",monospace;font-size:9px;color:var(--ink-3);margin-top:2px;white-space:nowrap}
   .incrow .del{appearance:none;background:none;border:none;color:var(--ink-3);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px;opacity:0;transition:.12s}
   .incrow:hover .del{opacity:1} .incrow .del:hover{color:var(--neg)}
   /* на тач-экранах нет наведения — крестики удаления должны быть видны сразу */
@@ -132,6 +133,11 @@
   .bal-main .v{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;font-size:24px;font-weight:600;color:var(--pos);white-space:nowrap}
   .bal-main .v.neg{color:var(--neg,#a2402c)}
   .bal-sub{font-size:11.5px;color:var(--ink-2);margin:3px 0 9px}
+  .bal .balacct{grid-template-columns:1fr auto 90px minmax(96px,auto) auto;border-bottom:none;border-top:1px solid var(--rule-2)}
+  .bal .balacct button{appearance:none;background:none;border:none;color:var(--ink-3);cursor:pointer;font-size:12px;padding:2px 4px;line-height:1}
+  .bal .balacct button:hover{color:var(--neg)}
+  .bal .balacct .eq{font-size:11.5px;color:var(--ink-2);text-align:right;white-space:nowrap}
+  .bal-add{display:flex;gap:8px;padding:7px 0 9px;border-top:1px solid var(--rule-2)}
   .bal-row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:5px 0;border-top:1px solid var(--rule-2)}
   .bal-row .num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
   .verdict{margin-top:14px;padding:11px 13px;border-left:3px solid var(--rule-2);background:rgba(28,26,22,.028);font-size:12.5px;line-height:1.6;color:var(--ink)}
@@ -520,6 +526,18 @@ function matM(ym){if(!state.months[ym])state.months[ym]=monthTpl();return state.
 function horizon(){const s=state.settings;return Array.from({length:s.horizonMonths},(_,i)=>ymAdd(s.horizonStart,i));}
 
 function incPlan(ym){return state.settings.incomePlan||0;}
+// Сумма дохода: «3540$» / «$3540» / «3540 usdt» — доллары, сразу в рубли по текущему курсу
+// Рапиры (зп и бонусы приходят на Bybit). Курс фиксируется на момент ввода и виден под суммой.
+function parseIncAmount(v){
+  const str=String(v==null?'':v);
+  if(/\$|usd|дол|бакс/i.test(str)){
+    const u=parseNum(str.replace(/usdt?|долл?\.?[а-я]*|бакс[а-я]*/gi,''));
+    if(u==null)return null;
+    const rate=curRate();
+    return{amount:Math.round(u*rate),usd:u,rate:Math.round(rate*100)/100};
+  }
+  const n=parseNum(str);return n==null?null:{amount:n,usd:null,rate:null};
+}
 function incSrc(ym){const m=getMonth(ym);return Array.isArray(m.incomeSrc)?m.incomeSrc:[];}
 /* incomeFact — производная сумма источников: её читает старый код и облако */
 function incSync(m){
@@ -1119,9 +1137,22 @@ function secMonth(){
   const srcRows=incSrc(ym).map(r=>`<div class="incrow" data-sid="${r.id}">
     <span class="kd"><i class="sw ${r.kind}"></i><select class="inp" data-f="kind"${dis}>${INC_KINDS.map(k=>`<option value="${k.k}"${k.k===r.kind?' selected':''}>${k.label}</option>`).join('')}</select></span>
     <input class="inp" data-f="name" value="${esc(r.name||'')}" placeholder="подпись (необязательно)"${dis}>
-    <span class="amtw"><input class="inp ni amt" data-f="amount" value="${r.amount??''}" inputmode="numeric" title="сумма, ₽"${dis}></span>
+    <span class="amtw"><input class="inp ni amt" data-f="amount" value="${r.amount??''}" title="сумма в ₽. Доллары вводи со знаком: 3540$ — пересчитаю в рубли по курсу Рапиры"${dis}>${r.usd?`<span class="usdnote">${fmt(r.usd)} $ × ${Number(r.rate).toFixed(2)}</span>`:''}</span>
     <button class="del" data-act="idel" title="удалить источник">✕</button>
   </div>`).join('');
+
+  // баланс: реальные остатки вписываются руками (счета — те же, что в «Счета и сверка»);
+  // от доходов месяца он не считается: зп приходит на Bybit, тратится из разных мест — не сходилось
+  const accRubNow=accountsRub();
+  const balFree=accRubNow-t.envSum-t.openLeft;
+  const balAccRows=state.accounts.map(a=>`
+    <div class="acct balacct" data-aid="${a.id}">
+      <input class="inp" data-f="name" value="${esc(a.name)}" placeholder="Счёт / кошелёк">
+      <select class="inp" data-f="cur"><option value="RUB" ${a.cur!=='USD'?'selected':''}>₽</option><option value="USD" ${a.cur==='USD'?'selected':''}>$</option></select>
+      <input class="inp ni w90" data-f="balance" value="${a.balance??''}" placeholder="остаток" inputmode="decimal">
+      <span class="eq num">${a.cur==='USD'?'≈ '+fmt((a.balance||0)*curRate())+' ₽':''}</span>
+      <button class="entry re" data-act="adel" title="удалить счёт">✕</button>
+    </div>`).join('');
 
   // вердикт: покрыла ли зарплата расходы месяца и чем закрыт разрыв
   let verdict;
@@ -1183,16 +1214,18 @@ function secMonth(){
       <div class="addinc">
         <select class="inp" id="newIncKind"${dis}>${INC_KINDS.map(k=>`<option value="${k.k}">${k.label}</option>`).join('')}</select>
         <input class="inp" id="newIncName" placeholder="подпись (необязательно)" style="max-width:190px"${dis}>
-        <input class="inp ni w90" id="newIncAmt" placeholder="сумма ₽" inputmode="numeric"${dis}>
+        <input class="inp ni w90" id="newIncAmt" placeholder="₽ или 3540$" title="доллары вводи со знаком $ — пересчитаю в рубли по курсу Рапиры"${dis}>
         <button class="btn sm" id="addInc"${dis}>+ источник</button>
       </div>
       <div class="inc-foot"><span>Итого доход</span><span class="num">${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ · ${t.incHas?'факт':'план'}</span></div>
       <div class="bal">
-        <div class="bal-main"><span class="k">На балансе сейчас${t.incHas?'':' · по плану дохода'}</span><span class="v num ${t.balNow<0?'neg':''}">${fmt(t.balNow)} ₽</span></div>
-        <div class="bal-sub">доход ${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ − оплачено ${fmt(t.efReal-t.envSum)} ₽. «Погашено» списывает сумму отсюда сразу, «в конверте» оставляет деньги на балансе.</div>
-        ${t.envSum?`<div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено, ещё на счёте</span><span class="num">−${fmt(t.envSum)} ₽</span></div>`:''}
+        <div class="bal-main"><span class="k">На балансе сейчас</span><span class="v num">${state.accounts.length?fmt(accRubNow)+' ₽':'—'}</span></div>
+        <div class="bal-sub">Остатки вписываешь сам: банк в ₽, Bybit в $ (пересчёт по курсу Рапиры ${curRate().toFixed(2)} ₽). Деньги в конвертах лежат тут же, на счетах.</div>
+        ${balAccRows}
+        <div class="bal-add">${state.accounts.length?'':'<button class="btn sm" data-accnew="Банк|RUB">+ банк, ₽</button><button class="btn sm" data-accnew="Bybit|USD">+ Bybit, $</button>'}<button class="btn sm" data-accnew="Новый счёт|RUB">+ счёт</button></div>
+        <div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено под платежи</span><span class="num">${t.envSum?'−':''}${fmt(t.envSum)} ₽</span></div>
         <div class="bal-row"><span>Ещё не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}</span><span class="num">${t.openLeft?'−':''}${fmt(t.openLeft)} ₽</span></div>
-        <div class="bal-row"><span>Останется после всех платежей</span><span class="num ${t.balEnd<0?'neg':'pos'}"><b>${fmtS(t.balEnd)} ₽</b></span></div>
+        <div class="bal-row"><span>Свободно после конвертов и всех платежей</span><span class="num ${balFree<0?'neg':'pos'}"><b>${state.accounts.length?fmtS(balFree)+' ₽':'—'}</b></span></div>
       </div>
       <div class="incsplit">
         <div class="s"><span class="k">Зарплата</span><span class="v num">${fmt(t.sal)} ₽</span></div>
@@ -1464,7 +1497,7 @@ function bind(rows){
       const f=e.target.dataset.f;
       if(f==='kind')r.kind=e.target.value;
       else if(f==='name')r.name=e.target.value;
-      else r.amount=parseNum(e.target.value)||0;
+      else{const a=parseIncAmount(e.target.value)||{amount:0,usd:null,rate:null};r.amount=a.amount;r.usd=a.usd;r.rate=a.rate;}
       incSync(mm);save();render();
     });
     el.querySelector('[data-act=idel]')?.addEventListener('click',()=>{
@@ -1475,10 +1508,10 @@ function bind(rows){
   });
   sheet.querySelector('#addInc')?.addEventListener('click',()=>{
     if(isLocked())return;
-    const am=parseNum(sheet.querySelector('#newIncAmt').value);
+    const am=parseIncAmount(sheet.querySelector('#newIncAmt').value);
     if(am==null){sheet.querySelector('#newIncAmt').focus();return;}
     const mm=incM();
-    mm.incomeSrc.push({id:uid(),kind:sheet.querySelector('#newIncKind').value,name:sheet.querySelector('#newIncName').value.trim(),amount:am});
+    mm.incomeSrc.push({id:uid(),kind:sheet.querySelector('#newIncKind').value,name:sheet.querySelector('#newIncName').value.trim(),amount:am.amount,usd:am.usd,rate:am.rate});
     incSync(mm);save();render();
   });
   sheet.querySelector('#newIncAmt')?.addEventListener('keydown',e=>{if(e.key==='Enter')sheet.querySelector('#addInc').click();});
@@ -1580,6 +1613,7 @@ function bindSettings(){
   on('#devPullNow','click',()=>devPull(true));
   on('#devOff','click',()=>{if(confirm('Отключить синхронизацию на этом устройстве? Зашифрованные данные в репозитории останутся, но перестанут синкаться сюда.'))devDisable();});
   // accounts
+  sheet.querySelectorAll('[data-accnew]').forEach(b=>b.addEventListener('click',()=>{const [name,cur]=b.dataset.accnew.split('|');state.accounts.push({id:uid(),name,cur,balance:0});save();render();}));
   on('#acctAdd','click',()=>{state.accounts.push({id:uid(),name:'Новый счёт',cur:'RUB',balance:0});save();render();});
   sheet.querySelectorAll('.acct[data-aid]').forEach(el=>{
     el.addEventListener('change',e=>{const a=state.accounts.find(x=>x.id===el.dataset.aid);if(!a)return;const f=e.target.dataset.f;if(f==='name')a.name=e.target.value;else if(f==='cur')a.cur=e.target.value;else a[f]=parseNum(e.target.value)||0;save();render();});
