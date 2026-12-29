@@ -575,7 +575,7 @@ function totals(ym){
   // живой баланс: доход месяца минус всё, что уже оплачено; openLeft — что ещё предстоит
   // (у открытой категории с частичным фактом — остаток до плана)
   // env — «в конверте»: категория закрыта, деньги отложены, но ещё лежат на счёте.
-  // В расход месяца такая запись идёт; в блоке остатка её сумма показывается плюсом.
+  // В расход месяца такая запись идёт; в блоке остатка её сумма возвращается плюсом.
   const envList=closed.filter(e=>e.env);
   const envSum=envList.reduce((s,e)=>s+((e.fact!=null?e.fact:e.plan)||0),0);
   const openLeft=ex.filter(e=>!e.closed).reduce((s,e)=>s+Math.max(0,(e.plan||0)-(e.fact||0)),0);
@@ -1139,10 +1139,11 @@ function secMonth(){
     <button class="del" data-act="idel" title="удалить источник">✕</button>
   </div>`).join('');
 
-  // баланс: остаток Костя ведёт сам в строках дохода (итог сверху); конверты лежат отдельно и
-  // идут к нему плюсом («всего денег»). Предстоящие траты = конверты (закрыто, но ещё не
-  // потрачено) + незакрытые категории. Разница — свободный остаток.
-  const balBase=t.incHas?t.sal+t.extra:t.ip;
+  // баланс: остаток = доход месяца минус всё закрытое (и частичный факт открытых категорий).
+  // Конверты закрыты, но ещё не потрачены: возвращаются плюсом («всего денег») и стоят в
+  // предстоящих тратах вместе с незакрытыми категориями. Разница — свободный остаток.
+  const balInc=t.incHas?t.sal+t.extra:t.ip;
+  const balBase=balInc-t.efReal;
   const balFree=(balBase+t.envSum)-(t.envSum+t.openLeft);   // всего денег минус всё, что предстоит потратить
 
   // вердикт: покрыла ли зарплата расходы месяца и чем закрыт разрыв
@@ -1210,8 +1211,8 @@ function secMonth(){
       </div>
       <div class="inc-foot"><span>Итого доход</span><span class="num">${fmt(t.incHas?t.sal+t.extra:t.ip)} ₽ · ${t.incHas?'факт':'план'}</span></div>
       <div class="bal">
-        <div class="bal-main"><span class="k">Остаток сейчас</span><span class="v num">${fmt(balBase)} ₽</span></div>
-        <div class="bal-sub">Это «Итого доход» выше: остаток ведёшь сам, правя суммы в строках дохода.</div>
+        <div class="bal-main"><span class="k">Остаток сейчас</span><span class="v num ${balBase<0?'neg':''}">${fmt(balBase)} ₽</span></div>
+        <div class="bal-sub">Доход ${fmt(balInc)} ₽ минус закрытое ${fmt(t.efReal)} ₽. В строки дохода вписывай, сколько пришло: закрытые категории вычтутся сами.</div>
         <div class="bal-row"><span>В конвертах · ${t.envCount} ${plural(t.envCount,'категория','категории','категорий')} · отложено, ещё не потрачено</span><span class="num pos">${t.envSum?'+':''}${fmt(t.envSum)} ₽</span></div>
         <div class="bal-row"><span><b>Всего денег</b></span><span class="num"><b>${fmt(balBase+t.envSum)} ₽</b></span></div>
         <div class="bal-row"><span>Предстоит потратить<span class="bal-det">в конвертах, закрыто, но ещё не потрачено: ${fmt(t.envSum)} ₽<br>не закрыто · ${t.catCount-t.closedCount} ${plural(t.catCount-t.closedCount,'категория','категории','категорий')}: ${fmt(t.openLeft)} ₽</span></span><span class="num">${(t.envSum+t.openLeft)?'−':''}${fmt(t.envSum+t.openLeft)} ₽</span></div>
